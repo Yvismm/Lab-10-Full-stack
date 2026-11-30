@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Carros disponíveis</title>
+    <link rel="stylesheet" href="/carros.css">
+</head>
+<body>
+    <main>
+        <h1>Carros disponíveis</h1>
+
+        <nav>
+            <a href="/Projects.html">Projetos</a>
+            <a href="/carros/cadastro">Cadastrar usuário</a>
+            <a href="/carros/gerenciar">Gerenciar carros</a>
+        </nav>
+
+        <% if (carros.length === 0) { %>
+            <p>Nenhum carro disponível.</p>
+        <% } %>
+
+        <% for (const carro of carros) { %>
+            <article>
+                <h2><%= carro.marca %> <%= carro.modelo %></h2>
+                <p>Ano — <%= carro.ano %></p>
+                <p>Quantidade disponível — <%= carro.qtde_disponivel %></p>
+            </article>
+        <% } %>
+    </main>
+</body>
+</html>

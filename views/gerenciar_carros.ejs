@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Gerenciar carros</title>
+    <link rel="stylesheet" href="/carros.css">
+</head>
+<body>
+    <main>
+        <h1>Gerenciar carros</h1>
+        <a href="/carros">Ver carros disponíveis</a>
+
+        <h2>Cadastrar novo carro</h2>
+
+        <form action="/carros/cadastrar" method="post">
+            <label for="marca">Marca</label>
+            <input id="marca" name="marca" type="text" required>
+
+            <label for="modelo">Modelo</label>
+            <input id="modelo" name="modelo" type="text" required>
+
+            <label for="ano">Ano</label>
+            <input id="ano" name="ano" type="number"
+                   min="1" step="1" required>
+
+            <label for="quantidade">Quantidade disponível</label>
+            <input id="quantidade" name="qtde_disponivel" type="number"
+                   min="0" step="1" required>
+
+            <button type="submit">Cadastrar carro</button>
+        </form>
+
+        <h2>Carros cadastrados</h2>
+
+        <% if (carros.length === 0) { %>
+            <p>Nenhum carro cadastrado.</p>
+        <% } %>
+
+        <% for (const carro of carros) { %>
+            <article>
+                <h3><%= carro.marca %> <%= carro.modelo %></h3>
+
+                <% if (carro.qtde_disponivel === 0) { %>
+                    <p class="erro">Esgotado</p>
+                <% } %>
+
+                <form action="/carros/atualizar/<%= carro._id %>"
+                      method="post">
+                    <label for="marca-<%= carro._id %>">Marca</label>
+                    <input id="marca-<%= carro._id %>" name="marca"
+                           value="<%= carro.marca %>" required>
+
+                    <label for="modelo-<%= carro._id %>">Modelo</label>
+                    <input id="modelo-<%= carro._id %>" name="modelo"
+                           value="<%= carro.modelo %>" required>
+
+                    <label for="ano-<%= carro._id %>">Ano</label>
+                    <input id="ano-<%= carro._id %>" name="ano"
+                           type="number" min="1" step="1"
+                           value="<%= carro.ano %>" required>
+
+                    <label for="qtde-<%= carro._id %>">
+                        Quantidade disponível
+                    </label>
+                    <input id="qtde-<%= carro._id %>"
+                           name="qtde_disponivel" type="number"
+                           min="0" step="1"
+                           value="<%= carro.qtde_disponivel %>" required>
+
+                    <button type="submit">Atualizar</button>
+                </form>
+
+                <form action="/carros/vender/<%= carro._id %>"
+                      method="post">
+                    <button type="submit"
+                            <%= carro.qtde_disponivel === 0 ? "disabled" : "" %>>
+                        Vender uma unidade
+                    </button>
+                </form>
+
+                <form action="/carros/remover/<%= carro._id %>"
+                      method="post">
+                    <button class="remover" type="submit">
+                        Remover carro
+                    </button>
+                </form>
+            </article>
+        <% } %>
+    </main>
+</body>
+</html>

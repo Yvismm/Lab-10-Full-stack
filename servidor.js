@@ -3,6 +3,9 @@ let http = require("http");
 let express = require("express");
 let bodyParser = require("body-parser");
 var mongodb = require("mongodb");
+const session = require("express-session");
+const bcrypt = require("bcryptjs");
+const { randomBytes } = require("crypto");
 
 const MongoClient = mongodb.MongoClient;
 const uri = `mongodb://localhost:27017`;
@@ -21,11 +24,11 @@ app.get("/", function (req, res) {
 app.get("/Projects.html", function (req, res) {
     res.sendFile(__dirname + "/public/project.html");
 });
-app.use(express.static("./public"));
+app.use(express.static(__dirname + "/public"));
 app.use(bodyParser.urlencoded({extended: false }))
 app.use(bodyParser.json())
 app.set('view engine', 'ejs');
-app.set('views', './views');
+app.set("views", __dirname + "/views");
 
 let server = http.createServer(app);
 server.listen(80);
@@ -179,3 +182,254 @@ app.post("/cadastrar_post", async function (req, res) {
     res.redirect(303, "/blog");
 });
 
+/////////////////////////////////////////////////
+
+
+const usuariosCarros = dbo.collection("Usuarios");
+const carros = dbo.collection("Carros");
+
+app.use(session({
+    secret: process.env.SESSION_SECRET || randomBytes(32).toString("hex"),
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+        httpOnly: true,
+        sameSite: "lax"
+    }
+}));
+
+function verificarLogin(req, res, next) {
+    if (!req.session.usuarioCarros) {
+        return res.redirect("/carros/login");
+    }
+
+    next();
+}
+
+// Confere os campos recebidos pelo formulário de carros.
+function lerCarro(body) {
+    const { marca, modelo, ano, qtde_disponivel } = body;
+
+    if (
+        typeof marca !== "string" ||
+        typeof modelo !== "string" ||
+        typeof ano !== "string" ||
+        typeof qtde_disponivel !== "string"
+    ) {
+        return null;
+    }
+
+    const anoNumero = Number(ano);
+    const quantidade = Number(qtde_disponivel);
+
+    if (
+        !marca.trim() ||
+        !modelo.trim() ||
+        !ano.trim() ||
+        !qtde_disponivel.trim() ||
+        !Number.isSafeInteger(anoNumero) ||
+        anoNumero <= 0 ||
+        !Number.isSafeInteger(quantidade) ||
+        quantidade < 0
+    ) {
+        return null;
+    }
+
+    return {
+        marca: marca.trim(),
+        modelo: modelo.trim(),
+        ano: anoNumero,
+        qtde_disponivel: quantidade
+    };
+}
+
+// Confere o identificador enviado pelas rotas de alteração.
+function verificarIdCarro(req, res, next) {
+    if (!/^[a-fA-F0-9]{24}$/.test(req.params.id)) {
+        return res.status(400).send("Identificador de carro inválido.");
+    }
+
+    res.locals.idCarro = new mongodb.ObjectId(req.params.id);
+    next();
+}
+
+// Página de cadastro de usuário.
+app.get("/carros/cadastro", function (req, res) {
+    res.render("cadastro_carros.ejs", { erro: "" });
+});
+
+// Cadastra um usuário.
+app.post("/carros/cadastro", async function (req, res, next) {
+    const { nome, login, senha } = req.body;
+
+    if (
+        ![nome, login, senha].every(
+            campo => typeof campo === "string" && campo.trim()
+        )
+    ) {
+        return res.status(400).render("cadastro_carros.ejs", {
+            erro: "Preencha todos os campos."
+        });
+    }
+
+    try {
+        // Impede que dois usuários tenham o mesmo login.
+        await usuariosCarros.createIndex(
+            { login: 1 },
+            { unique: true }
+        );
+
+        const senhaProtegida = await bcrypt.hash(senha, 12);
+
+        await usuariosCarros.insertOne({
+            nome: nome.trim(),
+            login: login.trim(),
+            senha: senhaProtegida
+        });
+
+        res.redirect(303, "/carros/login");
+    } catch (erro) {
+        if (erro.code === 11000) {
+            return res.status(409).render("cadastro_carros.ejs", {
+                erro: "Esse login já está cadastrado."
+            });
+        }
+
+        next(erro);
+    }
+});
+
+// Página de login.
+app.get("/carros/login", function (req, res) {
+    res.render("login_carros.ejs", { erro: "" });
+});
+
+// Confere o login e a senha.
+app.post("/carros/login", async function (req, res) {
+    const { login, senha } = req.body;
+
+    if (
+        typeof login !== "string" ||
+        typeof senha !== "string" ||
+        !login.trim() ||
+        !senha
+    ) {
+        return res.status(400).render("login_carros.ejs", {
+            erro: "Preencha o login e a senha."
+        });
+    }
+
+    const usuario = await usuariosCarros.findOne({
+        login: login.trim()
+    });
+
+    if (!usuario || !(await bcrypt.compare(senha, usuario.senha))) {
+        return res.status(401).render("login_carros.ejs", {
+            erro: "Login ou senha incorretos."
+        });
+    }
+
+    req.session.regenerate(function (erro) {
+        if (erro) {
+            return res.status(500).send("Erro ao iniciar a sessão.");
+        }
+
+        req.session.usuarioCarros = usuario._id.toString();
+        res.redirect(303, "/carros/gerenciar");
+    });
+});
+
+// Lista somente os carros disponíveis para venda.
+app.get("/carros", async function (req, res) {
+    const lista = await carros.find({
+        qtde_disponivel: { $gt: 0 }
+    }).toArray();
+
+    res.render("carros.ejs", { carros: lista });
+});
+
+// Página de gerenciamento.
+app.get("/carros/gerenciar", verificarLogin, async function (req, res) {
+    const lista = await carros.find({}).toArray();
+
+    res.render("gerenciar_carros.ejs", { carros: lista });
+});
+
+// Create — cadastra um carro.
+app.post("/carros/cadastrar", verificarLogin, async function (req, res) {
+    const carro = lerCarro(req.body);
+
+    if (!carro) {
+        return res.status(400).send(
+            "Preencha marca, modelo, ano e quantidade corretamente."
+        );
+    }
+
+    await carros.insertOne(carro);
+    res.redirect(303, "/carros/gerenciar");
+});
+
+// Update — atualiza um carro.
+app.post(
+    "/carros/atualizar/:id",
+    verificarLogin,
+    verificarIdCarro,
+    async function (req, res) {
+        const carro = lerCarro(req.body);
+
+        if (!carro) {
+            return res.status(400).send(
+                "Preencha marca, modelo, ano e quantidade corretamente."
+            );
+        }
+
+        const resultado = await carros.updateOne(
+            { _id: res.locals.idCarro },
+            { $set: carro }
+        );
+
+        if (resultado.matchedCount === 0) {
+            return res.status(404).send("Carro não encontrado.");
+        }
+
+        res.redirect(303, "/carros/gerenciar");
+    }
+);
+
+// Delete — remove um carro.
+app.post(
+    "/carros/remover/:id",
+    verificarLogin,
+    verificarIdCarro,
+    async function (req, res) {
+        const resultado = await carros.deleteOne({
+            _id: res.locals.idCarro
+        });
+
+        if (resultado.deletedCount === 0) {
+            return res.status(404).send("Carro não encontrado.");
+        }
+
+        res.redirect(303, "/carros/gerenciar");
+    }
+);
+
+// Vende uma unidade, impedindo que o estoque fique negativo.
+app.post(
+    "/carros/vender/:id",
+    verificarLogin,
+    verificarIdCarro,
+    async function (req, res) {
+        await carros.updateOne(
+            {
+                _id: res.locals.idCarro,
+                qtde_disponivel: { $gt: 0 }
+            },
+            {
+                $inc: { qtde_disponivel: -1 }
+            }
+        );
+
+        res.redirect(303, "/carros/gerenciar");
+    }
+);
